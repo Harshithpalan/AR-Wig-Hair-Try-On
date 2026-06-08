@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HAIR LAB — AR Wig & Hair Try-On</title>
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Space+Mono:wght@400;700&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        :root {
+            --bg: #0a0a0f;
+            --surface: #12121a;
+            --surface-light: #1a1a25;
+            --border: #2a2a3a;
+            --text: #e0e0e8;
+            --text-dim: #6a6a7a;
+            --salon-pink: #ff6b9d;
+            --salon-pink-glow: #ff6b9d55;
+            --salon-gold: #ffd700;
+            --salon-gold-glow: #ffd70055;
+            --accent: #ff6b9d;
+            --accent-glow: #ff6b9d55;
+        }
+        
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        .app-container {
+            display: grid;
+            grid-template-columns: 1fr 360px;
+            min-height: 100vh;
+        }
+        
+        @media (max-width: 1100px) {
+            .app-container {
+                grid-template-columns: 1fr;
+            }
+            .panel {
+                order: -1;
+            }
+        }
+        
+        /* Mirror Stage */
+        .stage {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+        }
+        
+        .stage-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 30px;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        .logo {
+            font-size: 24px;
+            font-weight: 800;
+            letter-spacing: -1px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .logo span {
+            color: var(--salon-pink);
+        }
+        
+        .header-controls {
+            display: flex;
+            gap: 12px;
+        }
+        
+        .icon-btn {
+            width: 44px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .icon-btn:hover {
+            border-color: var(--salon-pink);
+            box-shadow: 0 0 15px var(--salon-pink-glow);
+        }
+        
+        .icon-btn.active {
+            background: var(--salon-pink);
+            border-color: var(--salon-pink);
+        }
+        
+        /* Video Area */
+        .mirror-area {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 30px;
+            background: radial-gradient(ellipse at center, #1a1a25 0%, #0a0a0f 100%);
+        }
+        
+        .mirror-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 3/4;
+            background: #000;
+            border-radius: 20px;
+            overflow: hidden;
+            border: 2px solid var(--border);
+        }
+        
+        #webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        
+        #hairCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        .hair-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        /* Comparison Slider */
+        .comparison-container {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 40px;
+            height: 100%;
+            z-index: 20;
+        }
+        
+        .comparison-handle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 4px;
+            height: 80%;
+            background: var(--salon-pink);
+            cursor: ew-resize;
+        }
+        
+        .comparison-handle::before,
+        .comparison-handle::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 24px;
+            height: 24px;
+            background: var(--salon-pink);
+            border-radius: 50%;
+        }
+        
+        .comparison-handle::before {
+            left: -10px;
+        }
+        
+        .comparison-handle::after {
+            right: -10px;
+        }
+        
+        .comparison-label {
+            position: absolute;
+            top: 20px;
+            padding: 6px 12px;
+            background: rgba(0,0,0,0.7);
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            z-index: 10;
+        }
+        
+        .comparison-label.before {
+            left: 20px;
+        }
+        
+        .comparison-label.after {
+            right: 60px;
+        }
+        
+        /* Style Badge */
+        .style-badge {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 24px;
+            background: rgba(0,0,0,0.8);
+            border: 1px solid var(--salon-pink);
+            border-radius: 50px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            z-index: 10;
+        }
+        
+        .style-icon {
+            font-size: 24px;
+        }
+        
+        .style-name {
+            font-size: 16px;
+            font-weight: 600;
+        }
+        
+        /* Loading Overlay */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--surface);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            z-index: 100;
+            border-radius: 20px;
+        }
+        
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid var(--border);
+            border-top-color: var(--salon-pink);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .loading-text {
+            font-size: 18px;
+            color: var(--text-dim);
+        }
+        
+        /* Control Panel */
+        .panel {
+            background: var(--surface);
+            padding: 30px;
+            overflow-y: auto;
+            max-height: 100vh;
+        }
+        
+        .panel-section {
+            margin-bottom: 30px;
+        }
+        
+        .panel-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 16px;
+        }
+        
+        /* Style Grid */
+        .style-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .style-card {
+            padding: 16px;
+            background: var(--surface-light);
+            border: 2px solid var(--border);
+            border-radius: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+        }
+        
+        .style-card:hover {
+            border-color: var(--text-dim);
+        }
+        
+        .style-card.active {
+            border-color: var(--salon-pink);
+            background: var(--salon-pink-glow);
+        }
+        
+        .style-card-icon {
+            font-size: 28px;
+            margin-bottom: 6px;
+        }
+        
+        .style-card-name {
+            font-size: 13px;
+            font-weight: 600;
+        }
+        
+        /* Color Grid */
+        .color-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .color-swatch {
+            aspect-ratio: 1;
+            border-radius: 12px;
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: all 0.2s ease;
+        }
+        
+        .color-swatch:hover {
+            transform: scale(1.1);
+        }
+        
+        .color-swatch.active {
+            border-color: white;
+            box-shadow: 0 0 15px currentColor;
+        }
+        
+        /* Custom Color */
+        .custom-color-row {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            padding: 14px;
+            background: var(--surface-light);
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        
+        .custom-color-row input[type="color"] {
+            width: 50px;
+            height: 40px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+        
+        .custom-color-label {
+            font-size: 14px;
+            color: var(--text-dim);
+        }
+        
+        /* Face Shape Section */
+        .face-shape-section {
+            padding: 20px;
+            background: var(--surface-light);
+            border-radius: 16px;
+            margin-bottom: 20px;
+        }
+        
+        .face-shape-display {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        
+        .face-shape-icon {
+            font-size: 40px;
+        }
+        
+        .face-shape-info {
+            flex: 1;
+        }
+        
+        .face-shape-name {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+        
+        .face-shape-desc {
+            font-size: 13px;
+            color: var(--text-dim);
+        }
+        
+        /* Recommendations */
+        .recommendations {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        
+        .rec-badge {
+            padding: 8px 14px;
+            background: var(--salon-pink-glow);
+            border: 1px solid var(--salon-pink);
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--salon-pink);
+        }
+        
+        /* Sliders */
+        .slider-section {
+            padding: 20px;
+            background: var(--surface-light);
+            border-radius: 16px;
+            margin-bottom: 20px;
+        }
+        
+        .slider-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+        
+        .slider-label {
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .slider-value {
+            font-family: 'Space Mono', monospace;
+            color: var(--text-dim);
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            height: 6px;
+            -webkit-appearance: none;
+            background: var(--surface);
+            border-radius: 3px;
+            outline: none;
+            margin-top: 8px;
+        }
+        
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: var(--salon-pink);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--salon-pink-glow);
+        }
+        
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: var(--salon-pink);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px var(--salon-pink-glow);
+            border: none;
+        }
+        
+        /* Bangs & Part Toggles */
+        .toggle-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .toggle-btn {
+            flex: 1;
+            padding: 14px;
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            color: var(--text);
+            font-family: 'Outfit', sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .toggle-btn:hover {
+            border-color: var(--salon-pink);
+        }
+        
+        .toggle-btn.active {
+            background: var(--salon-pink);
+            border-color: var(--salon-pink);
+            color: white;
+        }
+        
+        /* Capture Buttons */
+        .capture-row {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        
+        .capture-btn {
+            flex: 1;
+            padding: 16px;
+            background: var(--surface-light);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            color: var(--text);
+            font-family: 'Outfit', sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        
+        .capture-btn:hover {
+            border-color: var(--salon-pink);
+            box-shadow: 0 0 20px var(--salon-pink-glow);
+        }
+        
+        .capture-btn.primary {
+            background: var(--salon-pink);
+            border-color: var(--salon-pink);
+            color: white;
+        }
+        
+        /* Stats */
+        .stats-row {
+            display: flex;
+            gap: 12px;
+        }
+        
+        .stat-item {
+            flex: 1;
+            padding: 14px;
+            background: var(--surface-light);
+            border-radius: 12px;
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--salon-pink);
+        }
+        
+        .stat-label {
+            font-size: 11px;
+            color: var(--text-dim);
+            margin-top: 4px;
+        }
+        
+        /* Hidden */
+        .hidden {
+            display: none !important;
+        }
+        
+        /* Status Message */
+        .status-message {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 16px 32px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 50px;
+            font-size: 14px;
+            font-weight: 600;
+            z-index: 1000;
+            display: none;
+            animation: slideUp 0.3s ease;
+        }
+        
+        .status-message.show {
+            display: block;
+        }
+        
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateX(-50%) translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(-50%) translateY(0);
+            }
+        }
+
+        .permission-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 2000;
+            gap: 20px;
+        }
+
+        .permission-content {
+            text-align: center;
+            padding: 40px;
+            max-width: 400px;
+        }
+
+        .permission-content h2 {
+            font-size: 28px;
+            margin-bottom: 16px;
+            color: var(--salon-pink);
+        }
+
+        .permission-content p {
+            color: var(--text-dim);
+            margin-bottom: 24px;
+            line-height: 1.6;
+        }
+
+        .permission-btn {
+            padding: 14px 32px;
+            background: var(--salon-pink);
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: 'Outfit', sans-serif;
+        }
+
+        .permission-btn:hover {
+            box-shadow: 0 0 20px var(--salon-pink-glow);
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="stage">
+            <div class="stage-header">
+                <div class="logo">
+                    ✨ HAIR<span>LAB</span>
+                </div>
+                <div class="header-controls">
+                    <button class="icon-btn" id="toggleCompare" title="Toggle Comparison">👁️</button>
+                    <button class="icon-btn" id="toggleHelp" title="Help">❓</button>
+                </div>
+            </div>
+            
+            <div class="mirror-area">
+                <div class="mirror-container">
+                    <div class="loading-overlay" id="loadingOverlay">
+                        <div class="loading-spinner"></div>
+                        <div class="loading-text">Loading models...</div>
+                    </div>
+                    <video id="webcam" autoplay playsinline></video>
+                    <canvas id="hairCanvas"></canvas>
+                    <div class="style-badge">
+                        <span class="style-icon">💇</span>
+                        <span class="style-name" id="currentStyleName">Classic Bob</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="panel">
+            <!-- Hair Styles -->
+            <div class="panel-section">
+                <div class="panel-title">Hair Styles</div>
+                <div class="style-grid" id="styleGrid">
+                    <div class="style-card active" data-style="bob">
+                        <div class="style-card-icon">💇</div>
+                        <div class="style-card-name">Classic Bob</div>
+                    </div>
+                    <div class="style-card" data-style="waves">
+                        <div class="style-card-icon">🌊</div>
+                        <div class="style-card-name">Waves</div>
+                    </div>
+                    <div class="style-card" data-style="long">
+                        <div class="style-card-icon">💆</div>
+                        <div class="style-card-name">Long</div>
+                    </div>
+                    <div class="style-card" data-style="curly">
+                        <div class="style-card-icon">🌀</div>
+                        <div class="style-card-name">Curly</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Hair Color -->
+            <div class="panel-section">
+                <div class="panel-title">Hair Color</div>
+                <div class="color-grid" id="colorGrid">
+                    <div class="color-swatch active" data-color="#2d2d2d" style="background: #2d2d2d;" title="Black"></div>
+                    <div class="color-swatch" data-color="#8b6914" style="background: #8b6914;" title="Brown"></div>
+                    <div class="color-swatch" data-color="#d4a574" style="background: #d4a574;" title="Blonde"></div>
+                    <div class="color-swatch" data-color="#ff0000" style="background: #ff0000;" title="Red"></div>
+                    <div class="color-swatch" data-color="#c41e3a" style="background: #c41e3a;" title="Maroon"></div>
+                    <div class="color-swatch" data-color="#800080" style="background: #800080;" title="Purple"></div>
+                    <div class="color-swatch" data-color="#4b0082" style="background: #4b0082;" title="Indigo"></div>
+                    <div class="color-swatch" data-color="#e6e6fa" style="background: #e6e6fa;" title="Lavender"></div>
+                </div>
+                <div class="custom-color-row">
+                    <input type="color" id="customColor" value="#2d2d2d">
+                    <span class="custom-color-label">Custom Color</span>
+                </div>
+            </div>
+            
+            <!-- Face Shape Info -->
+            <div class="panel-section">
+                <div class="face-shape-section">
+                    <div class="face-shape-display">
+                        <span class="face-shape-icon">⭕</span>
+                        <div class="face-shape-info">
+                            <div class="face-shape-name" id="faceShapeName">Round</div>
+                            <div class="face-shape-desc">Based on your face shape</div>
+                        </div>
+                    </div>
+                    <div class="recommendations">
+                        <span class="rec-badge">Waves</span>
+                        <span class="rec-badge">Highlights</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Hair Length -->
+            <div class="panel-section">
+                <div class="slider-section">
+                    <div class="slider-row">
+                        <span class="slider-label">Hair Length</span>
+                        <span class="slider-value" id="lengthValue">100%</span>
+                    </div>
+                    <input type="range" id="hairLength" min="50" max="200" value="100">
+                </div>
+            </div>
+            
+            <!-- Hair Volume -->
+            <div class="panel-section">
+                <div class="slider-section">
+                    <div class="slider-row">
+                        <span class="slider-label">Volume</span>
+                        <span class="slider-value" id="volumeValue">100%</span>
+                    </div>
+                    <input type="range" id="hairVolume" min="50" max="150" value="100">
+                </div>
+            </div>
+            
+            <!-- Options -->
+            <div class="panel-section">
+                <div class="panel-title">Options</div>
+                <div class="toggle-row">
+                    <button class="toggle-btn" id="bangsToggle" data-option="bangs">With Bangs</button>
+                    <button class="toggle-btn active" id="nobangsToggle" data-option="nobangs">No Bangs</button>
+                </div>
+                <div class="toggle-row">
+                    <button class="toggle-btn active" id="leftPartToggle" data-option="left">Left Part</button>
+                    <button class="toggle-btn" id="rightPartToggle" data-option="right">Right Part</button>
+                </div>
+            </div>
+            
+            <!-- Capture -->
+            <div class="panel-section">
+                <div class="capture-row">
+                    <button class="capture-btn primary" id="captureBtn">📸 Capture</button>
+                    <button class="capture-btn" id="shareBtn">📤 Share</button>
+                </div>
+            </div>
+            
+            <!-- Stats -->
+            <div class="panel-section">
+                <div class="stats-row">
+                    <div class="stat-item">
+                        <div class="stat-value" id="faceDetectCount">0</div>
+                        <div class="stat-label">Faces Detected</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="tryOnCount">0</div>
+                        <div class="stat-label">Try-Ons</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="status-message" id="statusMessage"></div>
+
+    <script>
+        // Global State
+        const state = {
+            currentStyle: 'bob',
+            currentColor: '#2d2d2d',
+            hairLength: 100,
+            hairVolume: 100,
+            bangs: false,
+            leftPart: true,
+            faceDetections: 0,
+            tryOns: 0,
+            modelsLoaded: false
+        };
+
+        // DOM Elements
+        const elements = {
+            webcam: document.getElementById('webcam'),
+            hairCanvas: document.getElementById('hairCanvas'),
+            loadingOverlay: document.getElementById('loadingOverlay'),
+            styleGrid: document.getElementById('styleGrid'),
+            colorGrid: document.getElementById('colorGrid'),
+            currentStyleName: document.getElementById('currentStyleName'),
+            faceShapeName: document.getElementById('faceShapeName'),
+            hairLength: document.getElementById('hairLength'),
+            lengthValue: document.getElementById('lengthValue'),
+            hairVolume: document.getElementById('hairVolume'),
+            volumeValue: document.getElementById('volumeValue'),
+            bangsToggle: document.getElementById('bangsToggle'),
+            nobangsToggle: document.getElementById('nobangsToggle'),
+            leftPartToggle: document.getElementById('leftPartToggle'),
+            rightPartToggle: document.getElementById('rightPartToggle'),
+            customColor: document.getElementById('customColor'),
+            captureBtn: document.getElementById('captureBtn'),
+            shareBtn: document.getElementById('shareBtn'),
+            faceDetectCount: document.getElementById('faceDetectCount'),
+            tryOnCount: document.getElementById('tryOnCount'),
+            statusMessage: document.getElementById('statusMessage')
+        };
+
+        // Hair styles configuration
+        const hairStyles = {
+            bob: {
+                name: 'Classic Bob',
+                emoji: '💇',
+                description: 'Timeless and elegant'
+            },
+            waves: {
+                name: 'Waves',
+                emoji: '🌊',
+                description: 'Soft and romantic'
+            },
+            long: {
+                name: 'Long Hair',
+                emoji: '💆',
+                description: 'Flowing and luxurious'
+            },
+            curly: {
+                name: 'Curly',
+                emoji: '🌀',
+                description: 'Voluminous and bold'
+            }
+        };
+
+        // Initialize app
+        async function initializeApp() {
+            try {
+                // Load face-api models
+                const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights/';
+                await Promise.all([
+                    faceapi.nets.faceDetectionNet.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
+                ]);
+
+                state.modelsLoaded = true;
+                await startWebcam();
+                setupEventListeners();
+                elements.loadingOverlay.classList.add('hidden');
+                startDetection();
+                showStatus('AR ready! Start trying on hairstyles');
+            } catch (error) {
+                console.error('Initialization error:', error);
+                showStatus('Error: ' + error.message);
+            }
+        }
+
+        // Start webcam
+        async function startWebcam() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    },
+                    audio: false
+                });
+                elements.webcam.srcObject = stream;
+                
+                return new Promise(resolve => {
+                    elements.webcam.onloadedmetadata = () => {
+                        elements.webcam.play();
+                        setupCanvas();
+                        resolve();
+                    };
+                });
+            } catch (error) {
+                console.error('Webcam error:', error);
+                showStatus('Camera access denied');
+                throw error;
+            }
+        }
+
+        // Setup canvas
+        function setupCanvas() {
+            const container = elements.webcam.parentElement;
+            elements.hairCanvas.width = container.clientWidth;
+            elements.hairCanvas.height = container.clientHeight;
+        }
+
+        // Face detection loop
+        async function startDetection() {
+            const detectInterval = setInterval(async () => {
+                if (!elements.webcam.srcObject) {
+                    clearInterval(detectInterval);
+                    return;
+                }
+
+                try {
+                    const detections = await faceapi.detectAllFaces(elements.webcam);
+                    
+                    if (detections.length > 0) {
+                        state.faceDetections++;
+                        elements.faceDetectCount.textContent = state.faceDetections;
+                        drawHairOverlay(detections[0]);
+                        updateFaceShape(detections[0]);
+                    }
+
+                    clearCanvas();
+                    if (detections.length > 0) {
+                        drawHairOverlay(detections[0]);
+                    }
+                } catch (error) {
+                    console.error('Detection error:', error);
+                }
+            }, 100);
+        }
+
+        // Draw hair overlay
+        function drawHairOverlay(detection) {
+            const ctx = elements.hairCanvas.getContext('2d');
+            const box = detection.detection.box;
+            
+            // Calculate hair area
+            const hairX = box.x - box.width * 0.1;
+            const hairY = box.y - box.height * 0.3;
+            const hairWidth = box.width * 1.2 * (state.hairVolume / 100);
+            const hairHeight = box.height * 0.8 * (state.hairLength / 100);
+
+            ctx.clearRect(0, 0, elements.hairCanvas.width, elements.hairCanvas.height);
+            ctx.fillStyle = state.currentColor;
+            ctx.globalAlpha = 0.85;
+
+            // Draw different hair styles
+            switch(state.currentStyle) {
+                case 'bob':
+                    drawBobHair(ctx, hairX, hairY, hairWidth, hairHeight);
+                    break;
+                case 'waves':
+                    drawWavesHair(ctx, hairX, hairY, hairWidth, hairHeight);
+                    break;
+                case 'long':
+                    drawLongHair(ctx, hairX, hairY, hairWidth, hairHeight);
+                    break;
+                case 'curly':
+                    drawCurlyHair(ctx, hairX, hairY, hairWidth, hairHeight);
+                    break;
+            }
+
+            ctx.globalAlpha = 1.0;
+        }
+
+        // Hair drawing functions
+        function drawBobHair(ctx, x, y, width, height) {
+            ctx.beginPath();
+            ctx.ellipse(x + width/2, y + height/3, width/2, height/3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Side pieces
+            ctx.beginPath();
+            ctx.ellipse(x, y + height/2, width/4, height/2, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.ellipse(x + width, y + height/2, width/4, height/2, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (state.bangs) {
+                ctx.beginPath();
+                ctx.ellipse(x + width/2, y, width/2.5, height/4, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawWavesHair(ctx, x, y, width, height) {
+            ctx.beginPath();
+            for (let i = 0; i <= 20; i++) {
+                const xPos = x + (width * i / 20);
+                const yPos = y + Math.sin(i / 5) * width / 10 + height / 3;
+                if (i === 0) ctx.moveTo(xPos, yPos);
+                else ctx.lineTo(xPos, yPos);
+            }
+            ctx.lineTo(x + width, y + height);
+            ctx.lineTo(x, y + height);
+            ctx.fill();
+        }
+
+        function drawLongHair(ctx, x, y, width, height) {
+            ctx.beginPath();
+            ctx.ellipse(x + width/2, y + height/3, width/2, height/3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Long sides
+            ctx.beginPath();
+            ctx.moveTo(x + width/3, y + height/2);
+            ctx.quadraticCurveTo(x, y + height, x + width/4, y + height * 1.5);
+            ctx.lineTo(x, y + height);
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.moveTo(x + width * 2/3, y + height/2);
+            ctx.quadraticCurveTo(x + width, y + height, x + width * 3/4, y + height * 1.5);
+            ctx.lineTo(x + width, y + height);
+            ctx.fill();
+        }
+
+        function drawCurlyHair(ctx, x, y, width, height) {
+            for (let i = 0; i < 15; i++) {
+                const xPos = x + width * i / 15;
+                const yPos = y + (i % 2) * height / 6;
+                const radius = width / 15;
+                ctx.beginPath();
+                ctx.arc(xPos, yPos, radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function clearCanvas() {
+            const ctx = elements.hairCanvas.getContext('2d');
+            ctx.clearRect(0, 0, elements.hairCanvas.width, elements.hairCanvas.height);
+        }
+
+        // Update face shape
+        function updateFaceShape(detection) {
+            const aspectRatio = detection.detection.box.width / detection.detection.box.height;
+            
+            let shape = 'Oval';
+            if (aspectRatio > 1.3) shape = 'Wide';
+            else if (aspectRatio < 0.8) shape = 'Long';
+            else if (aspectRatio > 1.1) shape = 'Round';
+            
+            elements.faceShapeName.textContent = shape;
+        }
+
+        // Setup event listeners
+        function setupEventListeners() {
+            // Style selection
+            elements.styleGrid.addEventListener('click', (e) => {
+                const card = e.target.closest('.style-card');
+                if (card) {
+                    document.querySelectorAll('.style-card').forEach(c => c.classList.remove('active'));
+                    card.classList.add('active');
+                    state.currentStyle = card.dataset.style;
+                    elements.currentStyleName.textContent = hairStyles[state.currentStyle].name;
+                    state.tryOns++;
+                    elements.tryOnCount.textContent = state.tryOns;
+                    showStatus(`Trying ${hairStyles[state.currentStyle].name}`);
+                }
+            });
+
+            // Color selection
+            elements.colorGrid.addEventListener('click', (e) => {
+                const swatch = e.target.closest('.color-swatch');
+                if (swatch) {
+                    document.querySelectorAll('#colorGrid .color-swatch').forEach(s => s.classList.remove('active'));
+                    swatch.classList.add('active');
+                    state.currentColor = swatch.dataset.color;
+                    elements.customColor.value = state.currentColor;
+                    showStatus('Color updated');
+                }
+            });
+
+            // Custom color
+            elements.customColor.addEventListener('change', (e) => {
+                state.currentColor = e.target.value;
+                document.querySelectorAll('#colorGrid .color-swatch').forEach(s => s.classList.remove('active'));
+                showStatus('Custom color applied');
+            });
+
+            // Hair length
+            elements.hairLength.addEventListener('input', (e) => {
+                state.hairLength = e.target.value;
+                elements.lengthValue.textContent = state.hairLength + '%';
+            });
+
+            // Hair volume
+            elements.hairVolume.addEventListener('input', (e) => {
+                state.hairVolume = e.target.value;
+                elements.volumeValue.textContent = state.hairVolume + '%';
+            });
+
+            // Bangs toggle
+            elements.bangsToggle.addEventListener('click', () => {
+                state.bangs = true;
+                elements.bangsToggle.classList.add('active');
+                elements.nobangsToggle.classList.remove('active');
+                showStatus('Bangs added');
+            });
+
+            elements.nobangsToggle.addEventListener('click', () => {
+                state.bangs = false;
+                elements.nobangsToggle.classList.add('active');
+                elements.bangsToggle.classList.remove('active');
+                showStatus('Bangs removed');
+            });
+
+            // Part toggle
+            elements.leftPartToggle.addEventListener('click', () => {
+                state.leftPart = true;
+                elements.leftPartToggle.classList.add('active');
+                elements.rightPartToggle.classList.remove('active');
+                showStatus('Left part applied');
+            });
+
+            elements.rightPartToggle.addEventListener('click', () => {
+                state.leftPart = false;
+                elements.rightPartToggle.classList.add('active');
+                elements.leftPartToggle.classList.remove('active');
+                showStatus('Right part applied');
+            });
+
+            // Capture button
+            elements.captureBtn.addEventListener('click', captureScreenshot);
+
+            // Share button
+            elements.shareBtn.addEventListener('click', shareScreenshot);
+        }
+
+        // Capture screenshot
+        function captureScreenshot() {
+            const container = elements.webcam.parentElement;
+            const canvas = document.createElement('canvas');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.drawImage(elements.webcam, 0, 0);
+            ctx.drawImage(elements.hairCanvas, 0, 0);
+            
+            const link = document.createElement('a');
+            link.href = canvas.toDataURL('image/png');
+            link.download = `hairlab-${Date.now()}.png`;
+            link.click();
+            
+            showStatus('Screenshot saved!');
+        }
+
+        // Share screenshot
+        function shareScreenshot() {
+            const canvas = document.createElement('canvas');
+            const container = elements.webcam.parentElement;
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.drawImage(elements.webcam, 0, 0);
+            ctx.drawImage(elements.hairCanvas, 0, 0);
+            
+            canvas.toBlob(blob => {
+                if (navigator.share) {
+                    navigator.share({
+                        title: 'HAIR LAB - Try-On',
+                        text: `Check out my new hairstyle with ${hairStyles[state.currentStyle].name}!`,
+                        files: [new File([blob], 'hairlab.png', { type: 'image/png' })]
+                    }).catch(err => console.error('Share error:', err));
+                } else {
+                    showStatus('Share not supported on this device');
+                }
+            });
+        }
+
+        // Show status message
+        function showStatus(message) {
+            elements.statusMessage.textContent = message;
+            elements.statusMessage.classList.add('show');
+            setTimeout(() => {
+                elements.statusMessage.classList.remove('show');
+            }, 3000);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', setupCanvas);
+
+        // Start app when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializeApp);
+        } else {
+            initializeApp();
+        }
+    </script>
+</body>
+</html>
